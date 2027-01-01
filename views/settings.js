@@ -12,7 +12,7 @@ import { DIETS, FOODS, PROTEIN_GROUPS, CARB_GROUPS, ALLERGENS, fitsDiet, protein
 import { DEFAULT_FOOD_PREFS, getMealWeek } from "../lib/meals.js";
 import { notify, confirmAction, confirmForm, toast } from "../lib/modal.js";
 import { esc } from "../lib/html.js";
-import { DEFAULT_OPENAI_MODEL } from "../lib/openai.js";
+import { DEFAULT_OPENAI_MODEL, monthlyUsage, testApiKey } from "../lib/openai.js";
 import { readFamiliarLifts, normalizeFamiliarLifts } from "../lib/familiar-lifts.js";
 import { matchWorkoutRoutine } from "../lib/workout-ai.js";
 import { isUsdaMatch, searchUsdaFoods } from "../lib/usda-foods.js";
@@ -137,10 +137,23 @@ export function renderSettings(root, { onboarding = false, requestedTab = "today
       </div>`;
   }
 
+  function keyHelp() {
+    return `<details class="key-help">
+      <summary><span aria-hidden="true">?</span>How to get an OpenAI API key</summary>
+      <ol>
+        <li>Sign in to the <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">OpenAI API keys page</a> and select your project.</li>
+        <li>Check <a href="https://platform.openai.com/settings/organization/billing/overview" target="_blank" rel="noopener noreferrer">API billing</a> and add credits if needed. ChatGPT subscriptions are billed separately.</li>
+        <li>Choose <b>Create new secret key</b>, name it Tempo, then copy it and paste it below. Keep it private.</li>
+      </ol>
+      <p>Tempo sends AI requests directly to OpenAI. Only remember keys on a private device. Otherwise your key clears when you reload or close this tab.</p>
+    </details>`;
+  }
+
   function setupKeyForm(section) {
     return `
       <form data-setup-key="${section}">
         <p class="hint">Enter your own OpenAI key to use this optional AI feature.</p>
+        ${keyHelp()}
         <label for="${section}-setup-key">OpenAI API key</label>
         <input id="${section}-setup-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…" />
         <label><input type="checkbox" data-remember-key /> Remember key on this device</label>
@@ -254,21 +267,48 @@ export function renderSettings(root, { onboarding = false, requestedTab = "today
 
   // Optional own-key card for the AI coach. Kept out of the wizard so setup
   // stays seven steps — this is a power-user setting, not part of onboarding.
-  function coachKeyCard() {
+  function coachKeyCard(keyChecked) {
     const saved = loadApiKey();
+    const usage = monthlyUsage();
+    const estimate = usage.cost > 0 && usage.cost < 0.0001 ? "&lt;$0.0001" : `$${usage.cost.toFixed(4)}`;
     return `
       <section class="card" id="ai-coach-key">
-        <h2>AI coach key</h2>
-        <p class="hint">Use your own OpenAI key to enable workout setup, photo comparisons, meal analysis, and coach reviews with <b>${DEFAULT_OPENAI_MODEL}</b>. Requests go directly to OpenAI. By default the key clears when you reload or close this tab.</p>
-        ${saved ? `<p class="hint" style="margin-top:0">Saved key: <b>sk-…${esc(saved.slice(-4))}</b></p>` : ""}
-        <label for="f-api-key">OpenAI API key</label>
-        <input id="f-api-key" type="password" autocomplete="off" spellcheck="false" placeholder="${saved ? "Enter a new key to replace" : "sk-…"}" />
-        <label><input type="checkbox" data-remember-key /> Remember key on this device</label>
-        <p class="hint" style="margin-top:8px">Create a project-scoped key with a spending limit at platform.openai.com — don't paste an org-wide key.</p>
-        <div class="grid-2" style="margin-top:6px">
-          <button class="primary" id="f-api-save">${saved ? "Replace key" : "Save key"}</button>
-          <button class="ghost danger" id="f-api-clear" ${saved ? "" : "disabled"}>Remove key</button>
+        <div class="ai-heading">
+          <h2>AI Settings</h2>
+          <span class="ai-model" title="${DEFAULT_OPENAI_MODEL}">GPT-6 Luna</span>
         </div>
+        <p id="key-state" data-state="${keyChecked ? "ok" : ""}">${saved ? `Saved key ••••${esc(saved.slice(-4))} · ${keyChecked ? "Model accessible" : "Untested"}` : "No key saved"}</p>
+        <p class="hint">AI is optional. OpenAI bills your account for AI requests. Planning and tracking work without a key.</p>
+        ${keyHelp()}
+        <label for="f-api-key">${saved ? "New OpenAI API key" : "OpenAI API key"}</label>
+        <div class="key-entry">
+          <input id="f-api-key" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="${saved ? "Paste a replacement key" : "sk-…"}" />
+          <button type="button" id="toggle-key" aria-label="Show entered key" aria-controls="f-api-key">
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/>
+              <path class="eye-slash" d="M3 3L21 21"/>
+            </svg>
+          </button>
+        </div>
+        <label class="remember-key"><input type="checkbox" data-remember-key /> Remember key on this device</label>
+        <p class="hint">By default, your key clears when you reload or close this tab.</p>
+        <div class="grid-2 key-actions">
+          <button class="primary" id="f-api-save">${saved ? "Replace key" : "Save key"}</button>
+          <button type="button" id="f-api-test">Test API Key</button>
+        </div>
+        <p class="hint" id="api-test-status" role="status">Testing checks model access without saving the key or sending a prompt.</p>
+        ${saved ? '<button class="ghost danger" id="f-api-clear">Remove key</button>' : ""}
+      </section>
+      <section class="card ai-usage">
+        <div class="ai-heading"><h2>AI Usage</h2><span>This month</span></div>
+        <div class="grid-2 ai-totals">
+          <div>Estimated cost (USD)<b>${estimate}</b></div>
+          <div>Requests<b>${usage.requests.toLocaleString()}</b></div>
+          <div>Input tokens<b>${usage.input.toLocaleString()}</b></div>
+          <div>Output tokens<b>${usage.output.toLocaleString()}</b></div>
+        </div>
+        <p class="hint">${usage.requests ? "Estimates include reported tokens across all keys in this browser." : "Your first AI request with reported tokens will appear here."} Totals reset monthly. Key tests are excluded.</p>
+        <a href="https://platform.openai.com/usage" target="_blank" rel="noopener noreferrer">View OpenAI usage ↗</a>
       </section>
     `;
   }
@@ -450,7 +490,7 @@ export function renderSettings(root, { onboarding = false, requestedTab = "today
 
   }
 
-  function rerender() {
+  function rerender(keyChecked = false) {
     const steps = buildSteps();
     step = Math.min(step, steps.length - 1);
 
@@ -459,7 +499,7 @@ export function renderSettings(root, { onboarding = false, requestedTab = "today
       ["meals", "Meal plan", "Set food preferences or build a weekly plan with AI."],
       ["profile", "Profile & goals", "Update your measurements, targets, and daily schedule."],
       ["appearance", "Appearance", "Choose your Tempo theme."],
-      ["ai", "AI key", "Manage your own OpenAI key."],
+      ["ai", "AI Settings", "Test your OpenAI key and view estimated usage costs."],
     ];
     const visibleSteps = { workout: [4, 5], meals: settings.mealSetupPending && !settings.profile ? [0, 1, 3] : [3], profile: [0, 1, 2] }[activeSection] || [];
     root.innerHTML = isOnboarding ? `
@@ -475,7 +515,7 @@ export function renderSettings(root, { onboarding = false, requestedTab = "today
       ${steps.map((s, i) => `<div ${visibleSteps.includes(i) ? "" : "hidden"}>${s.html}</div>`).join("")}
       ${visibleSteps.length && !(activeSection === "meals" && foodSetup === "ai") ? `<button type="button" class="primary today-action" id="preview-settings" ${activeSection === "workout" && workoutSetup === "ai" && !routineMatch ? "disabled" : ""}>${activeSection === "workout" ? "Preview workout plan" : activeSection === "meals" ? "Preview meal plan" : "Preview changes"}</button>` : ""}
       ${activeSection === "appearance" ? themePickerCard() : ""}
-      ${activeSection === "ai" ? coachKeyCard() : ""}
+      ${activeSection === "ai" ? coachKeyCard(keyChecked) : ""}
       ${!activeSection ? `<details class="card settings-data"><summary>Data & backup</summary>
         <p class="hint">Your plans and logs are saved in this browser.</p>
         <button type="button" id="settings-backup">Open backup tools</button>
@@ -845,10 +885,11 @@ export function renderSettings(root, { onboarding = false, requestedTab = "today
         return;
       }
       const remember = input.closest("form, section").querySelector("[data-remember-key]").checked;
+      const checked = input === keyInput && keyState.dataset.state === "ok";
       const stored = saveApiKey(value, remember);
       input.value = "";
       toast(remember && stored ? "Key remembered on this device" : "Key ready for this tab");
-      rerender();
+      rerender(checked);
       if (nextField) root.querySelector(nextField)?.focus();
     }
 
@@ -860,6 +901,51 @@ export function renderSettings(root, { onboarding = false, requestedTab = "today
       });
     }
     root.querySelector("#f-api-save")?.addEventListener("click", () => saveKeyFrom(root.querySelector("#f-api-key")));
+    const keyInput = root.querySelector("#f-api-key");
+    const status = root.querySelector("#api-test-status");
+    const keyState = root.querySelector("#key-state");
+    const initialState = keyState?.textContent;
+    root.querySelector("#toggle-key")?.addEventListener("click", event => {
+      const show = keyInput.type === "password";
+      keyInput.type = show ? "text" : "password";
+      event.currentTarget.setAttribute("aria-label", show ? "Hide entered key" : "Show entered key");
+    });
+    function showKeyState(label, detail, state = "") {
+      keyState.textContent = label;
+      keyState.dataset.state = state;
+      status.textContent = detail;
+    }
+    keyInput?.addEventListener("input", () => {
+      if (keyInput.value.trim()) showKeyState("Entered key · Untested", "");
+      else showKeyState(initialState, "", keyChecked ? "ok" : "");
+    });
+    root.querySelector("#f-api-test")?.addEventListener("click", async event => {
+      const button = event.currentTarget;
+      const entered = keyInput.value.trim();
+      const key = entered || loadApiKey();
+      if (!key) {
+        status.textContent = "Paste your OpenAI key first.";
+        keyInput.focus();
+        return;
+      }
+      button.disabled = true;
+      button.setAttribute("aria-busy", "true");
+      button.textContent = "Testing…";
+      keyInput.readOnly = true;
+      const target = entered ? "Entered key" : "Saved key";
+      showKeyState(target, "Checking model access…");
+      try {
+        await testApiKey(key);
+        showKeyState(target + " · Model accessible", "GPT-6 Luna is visible. Billing and generation permissions are unverified.", "ok");
+      } catch (error) {
+        showKeyState(target + " · Test failed", error.message, "error");
+      } finally {
+        button.disabled = false;
+        button.removeAttribute("aria-busy");
+        button.textContent = "Test API Key";
+        keyInput.readOnly = false;
+      }
+    });
     root.querySelector("#f-api-clear")?.addEventListener("click", async () => {
       const ok = await confirmAction(
         "AI features require a saved OpenAI key.",

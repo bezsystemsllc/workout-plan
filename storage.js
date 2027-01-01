@@ -2,6 +2,7 @@ import { normalizeFamiliarLifts } from "./lib/familiar-lifts.js";
 import { STYLE_OPTIONS, TRAINING_TYPES } from "./data/training.js";
 import { FOODS } from "./data/foods.js";
 import { isUsdaMatch } from "./lib/usda-foods.js";
+import { clearAiUsage } from "./lib/openai.js";
 
 const KEY = "cut-to-abs:v1";
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -620,6 +621,7 @@ export function clearStorage() {
   monolithicFallbackActive = false;
   localStorage.removeItem(KEY);
   localStorage.removeItem(`${KEY}:recovery`);
+  clearAiUsage();
   saveApiKey("");
   for (const key of Object.values(SECTION_KEYS)) {
     localStorage.removeItem(key);

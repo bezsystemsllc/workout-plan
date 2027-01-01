@@ -116,7 +116,11 @@ Netlify settings:
 - Use the build command in `netlify.toml` to stage the public assets.
 - Publish directory: `dist`
 
-Set up AI features by saving your own OpenAI key under **Settings → AI coach key**. Workout setup, progress photos, meal analysis, and coach reviews use `gpt-6-luna`.
+AI is optional. In **Settings → AI Settings**, open **How to get an OpenAI API key** for setup and billing links. **Test API Key** checks whether the entered key (or the saved key if the field is empty) can read Luna model metadata. It sends no prompt, saves no key and cannot verify billing or Responses write access. **Save key** keeps the key in memory until reload or tab close unless you select **Remember key on this device**.
+
+The monthly estimate uses reported input, cached input and output tokens at [standard Luna rates](https://developers.openai.com/api/docs/pricing). Totals cover all keys in this browser since tracking began, reset each local calendar month and stay outside backups. Check [OpenAI usage](https://platform.openai.com/usage) for account totals.
+
+Workout setup, progress photos, meal analysis, and coach reviews use `gpt-6-luna`.
 
 To enable automatic USDA ingredient lookup when users select **Suggest weekly meal plan** in **Settings → Food → Build with AI**, set `USDA_FOODDATA_API_KEY` in Netlify’s Functions scope and redeploy. The function queries [USDA FoodData Central](https://fdc.nal.usda.gov/api-guide/) for food names and nutrient values per 100 g. When a user describes their preferences, Tempo looks up to four compatible ingredients it already knows how to plan in grams. The user can select an exact USDA entry before previewing the seven-day plan. Tempo calculates portions and totals using those entries, and uses its built-in estimates for other ingredients.
 
